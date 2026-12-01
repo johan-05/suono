@@ -1,20 +1,15 @@
+use crate::colors::setup_color_gradient_texture;
 use crate::config::*;
-use ffi::rlSetShader;
-use raylib::ffi::ShaderUniformDataType::{
-    SHADER_UNIFORM_FLOAT, SHADER_UNIFORM_INT, SHADER_UNIFORM_UINT, SHADER_UNIFORM_VEC2,
-};
+
 use raylib::prelude::*;
-use std::ffi::CString;
-use std::os::raw::c_void;
-use std::sync::LazyLock;
 
 pub struct Graphic {
     //config
     texture: RenderTexture2D,
-    shader: ffi::Shader,
+    shader: Shader,
     position: GraphicPosition,
     //state
-    width: f32,
+    pub width: f32,
     height: f32,
     topleft: (f32, f32),
 }
@@ -45,15 +40,11 @@ impl Graphic {
             GraphicPosition::BottomRight => (640.0, 360.0),
         };
 
-        let shader = load_shader(config, rl, thread);
+        let mut shader = load_shader(config, rl, thread);
 
-        unsafe {
-            buffer_uniforms(shader, config, sample_count, timeline_length, gain);
-        }
+        buffer_uniforms(&mut shader, config, sample_count, timeline_length, gain);
 
-        let texture = rl
-            .load_render_texture(thread, width as u32, height as u32)
-            .expect("amogus");
+        let texture = setup_color_gradient_texture(rl, thread, config);
 
         return Graphic {
             texture: texture,
@@ -62,57 +53,49 @@ impl Graphic {
             width: width,
             height: height,
             topleft: topleft,
-            //color_idx: config.color_scheme.color_idx,
-            //color_count: config.color_scheme.color_count,
         };
     }
 
     pub fn render(
         &mut self,
         d: &mut RaylibDrawHandle,
-        _gain: f32,
         timeline_offset: i32,
         fft_history_offset: i32,
     ) {
-        unsafe { rlSetShader(self.shader.id, self.shader.locs) };
+        let texture_dim = [self.width, self.height];
+        let texture_dim_loc = self.shader.get_shader_location("Tex_dim");
+        self.shader.set_shader_value(texture_dim_loc, texture_dim);
 
-        let texture_dim = vec![self.width, self.height];
+        let timeline_offset_loc = self.shader.get_shader_location("timeline_offset");
+        self.shader
+            .set_shader_value(timeline_offset_loc, timeline_offset);
 
-        unsafe {
-            let texture_dim_loc = ffi::GetShaderLocation(self.shader, TEX_DIM.as_ptr());
-            ffi::SetShaderValue(
-                self.shader,
-                texture_dim_loc,
-                texture_dim.as_ptr() as *const c_void,
-                SHADER_UNIFORM_VEC2 as i32,
-            );
-            let timeline_offset_loc = ffi::GetShaderLocation(self.shader, TIMELINE_OFFSET.as_ptr());
-            ffi::SetShaderValue(
-                self.shader,
-                timeline_offset_loc,
-                &timeline_offset as *const _ as *const c_void,
-                SHADER_UNIFORM_INT as i32,
-            );
-            let fft_offset_loc = ffi::GetShaderLocation(self.shader, FFT_OFFSET.as_ptr());
-            //println!("{fft_offset_loc}");
-            ffi::SetShaderValue(
-                self.shader,
-                fft_offset_loc,
-                &fft_history_offset as *const _ as *const c_void,
-                SHADER_UNIFORM_INT as i32,
-            );
-        }
+        let fft_offset_loc = self.shader.get_shader_location("fft_offset");
+        self.shader
+            .set_shader_value(fft_offset_loc, fft_history_offset);
 
-        d.draw_texture_ex(&self.texture, self.topleft, 0.0, 1.0, Color::BLACK);
+        let mut s = d.begin_shader_mode(&mut self.shader);
+        s.draw_texture_pro(
+            &self.texture,
+            Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: self.texture.width() as f32,
+                height: 1.0,
+            },
+            Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: self.width,
+                height: self.height,
+            },
+            (0.0, 0.0),
+            0.0,
+            Color::BLUE,
+        );
     }
 
-    pub fn update(
-        &mut self,
-        new_width: f32,
-        new_height: f32,
-        rl: &mut RaylibHandle,
-        thread: &RaylibThread,
-    ) {
+    pub fn update(&mut self, new_width: f32, new_height: f32) {
         (self.width, self.height) = match self.position {
             GraphicPosition::Full => (new_width, new_height),
             GraphicPosition::Top | GraphicPosition::Bottom => (new_width, new_height / 2.0),
@@ -129,19 +112,10 @@ impl Graphic {
             GraphicPosition::BottomLeft | GraphicPosition::Bottom => (0.0, self.height),
             GraphicPosition::BottomRight => (self.width, self.height),
         };
-
-        let texture = rl
-            .load_render_texture(thread, self.width as u32, self.height as u32)
-            .expect("amogus");
-        self.texture = texture;
     }
 }
 
-fn load_shader(
-    config: &GraphicConfig,
-    rl: &mut RaylibHandle,
-    thread: &RaylibThread,
-) -> ffi::Shader {
+fn load_shader(config: &GraphicConfig, rl: &mut RaylibHandle, thread: &RaylibThread) -> Shader {
     let fs_path = match (config.graphics_type, config.style) {
         (GraphicType::Spectrogram, GraphicStyle::Graph) => {
             Some("/home/johannes/rust/suono/shaders/spectrogram_graph.glsl")
@@ -180,99 +154,29 @@ fn load_shader(
 
         _ => Some("/home/johannes/rust/suono/shaders/spectrogram_full.glsl"),
     };
-    unsafe { rl.load_shader(thread, None, fs_path).unwrap() }
+    return rl.load_shader(thread, None, fs_path);
 }
 
-unsafe fn buffer_uniforms(
-    shader: ffi::Shader,
+fn buffer_uniforms(
+    shader: &mut Shader,
     config: &GraphicConfig,
     sample_count: usize,
     timeline_length: usize,
     gain: f32,
 ) {
-    unsafe {
-        let should_glow = config.color_scheme.glow as i32;
-        let should_glow_loc = ffi::GetShaderLocation(shader, SHOULD_GLOW.as_ptr());
-        ffi::SetShaderValue(
-            shader,
-            should_glow_loc,
-            &should_glow as *const _ as *const c_void,
-            SHADER_UNIFORM_INT as i32,
-        );
+    let should_glow = config.color_scheme.glow as i32;
+    let should_glow_loc = shader.get_shader_location("should_glow");
+    shader.set_shader_value(should_glow_loc, should_glow);
 
-        let color_idx_loc = ffi::GetShaderLocation(shader, COLOR_IDX.as_ptr());
-        ffi::SetShaderValue(
-            shader,
-            color_idx_loc,
-            &config.color_scheme.color_idx as *const _ as *const c_void,
-            SHADER_UNIFORM_INT as i32,
-        );
+    let line_width_loc = shader.get_shader_location("line_width");
+    shader.set_shader_value(line_width_loc, config.line_width);
 
-        let color_count_loc = ffi::GetShaderLocation(shader, COLOR_COUNT.as_ptr());
-        ffi::SetShaderValue(
-            shader,
-            color_count_loc,
-            &config.color_scheme.color_count as *const _ as *const c_void,
-            SHADER_UNIFORM_INT as i32,
-        );
+    let sample_count_loc = shader.get_shader_location("sample_count");
+    shader.set_shader_value(sample_count_loc, sample_count as i32);
 
-        let line_width_loc = ffi::GetShaderLocation(shader, LINE_WIDTH.as_ptr());
-        ffi::SetShaderValue(
-            shader,
-            line_width_loc,
-            &config.line_width as *const _ as *const c_void,
-            SHADER_UNIFORM_FLOAT as i32,
-        );
+    let timeline_length_loc = shader.get_shader_location("timeline_length");
+    shader.set_shader_value(timeline_length_loc, timeline_length as i32);
 
-        let sample_count_loc = ffi::GetShaderLocation(shader, SAMPLE_COUNT.as_ptr());
-        ffi::SetShaderValue(
-            shader,
-            sample_count_loc,
-            &sample_count as *const _ as *const c_void,
-            SHADER_UNIFORM_UINT as i32,
-        );
-        let timeline_length_loc = ffi::GetShaderLocation(shader, TIMELINE_LENGTH.as_ptr());
-        ffi::SetShaderValue(
-            shader,
-            timeline_length_loc,
-            &timeline_length as *const _ as *const c_void,
-            SHADER_UNIFORM_UINT as i32,
-        );
-        let gain_loc = ffi::GetShaderLocation(shader, GAIN.as_ptr());
-        ffi::SetShaderValue(
-            shader,
-            gain_loc,
-            &gain as *const _ as *const c_void,
-            SHADER_UNIFORM_FLOAT as i32,
-        );
-        let timeline_offset_loc = ffi::GetShaderLocation(shader, TIMELINE_OFFSET.as_ptr());
-        let zero = 0i32;
-        ffi::SetShaderValue(
-            shader,
-            timeline_offset_loc,
-            &zero as *const _ as *const c_void,
-            SHADER_UNIFORM_INT as i32,
-        );
-    }
+    let gain_loc = shader.get_shader_location("gain");
+    shader.set_shader_value(gain_loc, gain);
 }
-
-static SHOULD_GLOW: LazyLock<CString> =
-    LazyLock::new(|| CString::new("should_glow").unwrap_or(CString::default()));
-static TEX_DIM: LazyLock<CString> =
-    LazyLock::new(|| CString::new("Tex_dim").unwrap_or(CString::default()));
-static COLOR_IDX: LazyLock<CString> =
-    LazyLock::new(|| CString::new("color_offset").unwrap_or(CString::default()));
-static COLOR_COUNT: LazyLock<CString> =
-    LazyLock::new(|| CString::new("color_count").unwrap_or(CString::default()));
-static LINE_WIDTH: LazyLock<CString> =
-    LazyLock::new(|| CString::new("line_width").unwrap_or(CString::default()));
-static SAMPLE_COUNT: LazyLock<CString> =
-    LazyLock::new(|| CString::new("sample_count").unwrap_or(CString::default()));
-static TIMELINE_LENGTH: LazyLock<CString> =
-    LazyLock::new(|| CString::new("timeline_length").unwrap_or(CString::default()));
-static GAIN: LazyLock<CString> =
-    LazyLock::new(|| CString::new("gain").unwrap_or(CString::default()));
-static TIMELINE_OFFSET: LazyLock<CString> =
-    LazyLock::new(|| CString::new("timeline_offset").unwrap_or(CString::default()));
-static FFT_OFFSET: LazyLock<CString> =
-    LazyLock::new(|| CString::new("fft_offset").unwrap_or(CString::default()));

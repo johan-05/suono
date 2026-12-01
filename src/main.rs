@@ -1,14 +1,14 @@
 mod circular;
-mod color_palette;
+mod colors;
 mod config;
 mod errors;
 mod graphics;
 mod pw_connections;
 mod suono;
 
+use crate::config::load_config_file;
 use crate::pw_connections::connect_to_channels;
-use config::load_config_file;
-use suono::Suono;
+use crate::suono::Suono;
 
 /*
 TODO:
@@ -19,22 +19,21 @@ TODO:
     shaders:
     color glow                  ✓
     util funcs                  x
-    timeline color hold         x
+    color system revamp         x
+    timeline graph bug
 
 
     low_pri:
     shader fft                  x
     razor copy                  x
-    temperature spectrogram     x
+    temperature spectrogram     ✓
     post_processing             x
 
 */
 
 fn main() {
     let config = load_config_file();
-    println!("{config:#?}");
-
-    println!("{:?}", config.colors);
+    println!("{:?}", config);
 
     let mut suono = Suono::init(config);
 

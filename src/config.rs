@@ -1,4 +1,4 @@
-use crate::color_palette::*;
+use crate::colors::*;
 use dirs::config_dir;
 use raylib::{ffi::CSSPalette, prelude::*};
 use std::fs;
@@ -40,7 +40,6 @@ pub struct Config {
     pub sample_interpolation_scalar: f32,
     pub timeline_length: usize,
     pub gain: f32,
-    pub colors: Vec<Vector4>,
     pub graphics: Vec<GraphicConfig>,
 }
 
@@ -58,7 +57,6 @@ impl Config {
             sample_interpolation_scalar: 0.75,
             timeline_length: 400,
             gain: 1.0,
-            colors: Vec::new(),
             graphics: Vec::new(),
         };
     }
@@ -115,15 +113,14 @@ impl GraphicConfig {
             style: GraphicStyle::Graph,
             line_width: 2.0,
             color_scheme: ColorScheme {
-                color_idx: 0,
-                color_count: 0,
+                colors: Vec::new(),
                 blend: true,
                 glow: false,
             },
         };
     }
 
-    fn modify_parameter(&mut self, parameter: &str, value: &str) -> Option<Vec<Vector4>> {
+    fn modify_parameter(&mut self, parameter: &str, value: &str) {
         let parameter = parameter.trim().to_lowercase();
         let value = value.trim();
 
@@ -171,7 +168,7 @@ impl GraphicConfig {
             "line_width" => self.line_width = str::parse::<f32>(&value).unwrap_or(1.8),
 
             "color_scheme" => {
-                let colors = match value {
+                self.color_scheme.colors = match value {
                     "viridis" => VIRIDIS.to_vec(),
                     "inferno" => INFERNO.to_vec(),
                     "mako" => MAKO.to_vec(),
@@ -182,18 +179,10 @@ impl GraphicConfig {
                         let values_trimmed = value.trim_matches(&SQUARE_BRACKETS);
                         values_trimmed
                             .split(", ")
-                            .map(|color| {
-                                Color::from_hex(color)
-                                    .unwrap_or(Color::TURQUOISE)
-                                    .color_normalize()
-                            })
+                            .map(|color| Color::from_hex(color).unwrap_or(Color::TURQUOISE))
                             .collect()
                     }
                 };
-
-                self.color_scheme.color_idx = 0;
-                self.color_scheme.color_count = colors.len() as i32;
-                return Some(colors);
             }
             "color_blend" => {
                 self.color_scheme.blend = match value {
@@ -211,7 +200,6 @@ impl GraphicConfig {
             }
             _ => println!("Could not set parameter {} to value {}", parameter, value),
         }
-        return None;
     }
 }
 
@@ -247,8 +235,7 @@ pub enum GraphicStyle {
 
 #[derive(Clone, Debug)]
 pub struct ColorScheme {
-    pub color_idx: i32,
-    pub color_count: i32,
+    pub colors: Vec<Color>,
     pub blend: bool,
     pub glow: bool,
 }
@@ -274,11 +261,7 @@ fn parse_config_file(file: String) -> Config {
             match l.split_once(" = ") {
                 Some((parameter, value)) => match current_graphic {
                     Some(ref mut current) => {
-                        let color_opt = current.modify_parameter(parameter, value);
-                        if let Some(color_vec) = color_opt {
-                            current.color_scheme.color_idx = session_config.colors.len() as i32;
-                            session_config.colors.extend(color_vec);
-                        }
+                        current.modify_parameter(parameter, value);
                     }
                     None => session_config.modify_parameter(parameter, value),
                 },

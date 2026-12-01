@@ -1,17 +1,15 @@
 use crate::circular::Circular2D;
 use crate::config::*;
 use crate::graphics::Graphic;
+use crate::pw_connections::pipewire_init;
 
 use ffi::ConfigFlags::FLAG_WINDOW_RESIZABLE;
 use ffi::Rectangle;
 use ffi::SetConfigFlags;
 use ffi::rlLoadShaderBuffer;
 
-use raylib::ffi::{RL_STATIC_DRAW, RL_STREAM_DRAW};
+use raylib::ffi::RL_STREAM_DRAW;
 use raylib::prelude::*;
-
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{DeviceId, StreamConfig};
 
 use std::f32::consts::{E, PI};
 use std::os::raw::c_uint;
@@ -23,7 +21,6 @@ const ONE_HUNDRED_MS: u64 = 100_000_000; //the number of nanoseconds that equals
 
 const AUDIO_BUFFER_ID: c_uint = 0;
 const FFT_BUFFER_ID: c_uint = 1;
-const COLOR_BUFFER_ID: c_uint = 2;
 const AUDIO_HISTORY_BUFFER_ID: c_uint = 3;
 const FFT_HISTORY_ID: c_uint = 4;
 
@@ -36,12 +33,11 @@ pub struct Suono {
     //state
     window_height: f32,
     window_width: f32,
-    gain: f32,
     target_frequencies: Vec<f32>,
     pub audio_data: AudioData,
     pub audio_history: Vec<f32>,
     fft_results: Vec<f32>,
-    fft_history: Circular2D<f32>,
+    pub fft_history: Circular2D<f32>,
     audio_buffer: u32,
     fft_buffer: u32,
     audio_history_buffer: u32,
@@ -96,13 +92,11 @@ impl Suono {
                 &fft_results,
                 &audio_history,
                 &fft_history,
-                config.colors,
             );
 
         return Suono {
             sample_interpolation_scalar: config.sample_interpolation_scalar,
             background_color: config.background_color,
-            gain: config.gain,
             background_image,
             audio_buffer,
             fft_buffer,
@@ -131,7 +125,7 @@ impl Suono {
             self.window_height = new_height;
             self.graphic_elements
                 .iter_mut()
-                .for_each(|g| g.update(new_width, new_height, &mut self.rl, &self.thread));
+                .for_each(|g| g.update(new_width, new_height));
         }
     }
 
@@ -242,7 +236,6 @@ impl Suono {
         fft_results: &Vec<f32>,
         audio_history: &Vec<f32>,
         fft_history: &Circular2D<f32>,
-        colors: Vec<Vector4>,
     ) -> (u32, u32, u32, u32) {
         let audio_buffer = unsafe {
             rlLoadShaderBuffer(
@@ -265,13 +258,6 @@ impl Suono {
                 RL_STREAM_DRAW as i32,
             )
         };
-        let color_buffer = unsafe {
-            rlLoadShaderBuffer(
-                colors.len() as u32 * size_of::<Vector4>() as u32,
-                0 as *const c_void,
-                RL_STATIC_DRAW as i32,
-            )
-        };
         let fft_history_buffer = unsafe {
             rlLoadShaderBuffer(
                 fft_history.len() as u32 * size_of::<f32>() as u32,
@@ -279,15 +265,6 @@ impl Suono {
                 RL_STREAM_DRAW as i32,
             )
         };
-        unsafe {
-            ffi::rlBindShaderBuffer(color_buffer, COLOR_BUFFER_ID);
-            ffi::rlUpdateShaderBuffer(
-                color_buffer,
-                colors.as_ptr() as *const c_void,
-                colors.len() as u32 * size_of::<Vector4>() as u32,
-                0,
-            );
-        }
         return (
             audio_buffer,
             fft_buffer,
@@ -298,28 +275,17 @@ impl Suono {
 
     pub fn render(&mut self) {
         let fps_string = "FPS: ".to_owned() + &self.rl.get_fps().to_string().as_str();
+
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(self.background_color);
 
         if let Some(background_image) = &self.background_image {
-            d.draw_texture_pro(
+            Suono::draw_background_image(
+                &mut d,
                 background_image,
-                Rectangle {
-                    x: 0.0,
-                    y: 0.0,
-                    width: background_image.width as f32,
-                    height: background_image.height as f32,
-                },
-                Rectangle {
-                    x: 0.0,
-                    y: 0.0,
-                    width: self.window_width,
-                    height: self.window_height,
-                },
-                Vector2::ZERO,
-                0.0,
-                Color::WHITE,
-            )
+                self.window_width,
+                self.window_width,
+            );
         }
 
         let timeline_offset = self
@@ -329,70 +295,44 @@ impl Suono {
             .unwrap_or(0) as i32;
 
         for graphic in &mut self.graphic_elements {
-            graphic.render(
-                &mut d,
-                self.gain,
-                timeline_offset,
-                self.fft_history.offset as i32,
-            );
+            graphic.render(&mut d, timeline_offset, self.fft_history.offset as i32);
         }
         unsafe { ffi::EndShaderMode() };
 
         d.draw_text(&fps_string, 10, 10, 16, Color::WHITE);
     }
+
+    fn draw_background_image(
+        d: &mut RaylibDrawHandle,
+        background_image: &Texture2D,
+        width: f32,
+        height: f32,
+    ) {
+        d.draw_texture_pro(
+            background_image,
+            Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: background_image.width as f32,
+                height: background_image.height as f32,
+            },
+            Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: width,
+                height: height,
+            },
+            Vector2::ZERO,
+            0.0,
+            Color::WHITE,
+        )
+    }
 }
 
 pub struct AudioData {
     pub buffer: [f32; 2048],
-    timestamp: u64,
+    pub timestamp: u64,
     program_start: Instant,
-}
-
-fn pipewire_init(audio_data_arc: Arc<Mutex<AudioData>>) {
-    let host = cpal::default_host();
-    let device = host
-        .device_by_id(&DeviceId::new(host.id(), "pipewire"))
-        .expect("pipewire not found");
-
-    create_audio_stream(device, audio_data_arc);
-
-    let _com = std::process::Command::new("bash")
-        .arg("-c")
-        .arg("~/rust/suono/src/pw_redirect_sources.sh")
-        .output()
-        .unwrap();
-}
-
-fn create_audio_stream(device: cpal::Device, audio_data_arc: Arc<Mutex<AudioData>>) {
-    let stream_config = StreamConfig {
-        channels: 2,
-        sample_rate: 44100,
-        buffer_size: cpal::BufferSize::Fixed(1124),
-    };
-
-    let stream = device
-        .build_input_stream(
-            stream_config,
-            move |source_data: &[f32], s| {
-                let mut m = audio_data_arc.lock().expect("could not lock");
-                let waveform_root = source_data
-                    .iter()
-                    .enumerate()
-                    .take(200)
-                    .min_by(|(_i1, s1), (_i2, s2)| s1.abs().total_cmp(&s2.abs()))
-                    .map(|(i, _s)| i)
-                    .unwrap_or(0usize);
-                m.buffer
-                    .copy_from_slice(&source_data[waveform_root..waveform_root + 2048]);
-                m.timestamp = s.timestamp().callback.as_nanos() as u64
-            },
-            move |error| println!("Audio stream error {}", error),
-            Some(std::time::Duration::from_secs(1)),
-        )
-        .expect("failed to make de strim");
-
-    stream.play().expect("unable to play stream");
-    Box::leak(Box::new(stream));
 }
 
 // theory: https://en.wikipedia.org/wiki/Fast_Fourier_transform#FFT_algorithms_specialized_for_real_or_symmetric_data

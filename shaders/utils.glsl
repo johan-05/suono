@@ -30,13 +30,13 @@ vec3 fade_rgb(int from_idx_i, int to_idx_i, float t_0) {
 }
 
 vec3 compute_color() {
-    if (Color_count == 1) {
-        int first_color = 4 * Color_offset;
+    if (color_count == 1) {
+        int first_color = 4 * color_offset;
         return vec3(colors[first_color], colors[first_color + 1], colors[first_color + 2]);
     }
-    float fade_count = float(Color_count - 1);
+    float fade_count = float(color_count - 1);
     int color_index = int(fade_count * fragTexCoord.x);
     float true_t = fade_count * fragTexCoord.x - float(color_index);
-    color_index = color_index + Color_offset;
+    color_index = color_index + color_offset;
     return fade_rgb(color_index, color_index + 1, true_t);
 }
