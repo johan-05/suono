@@ -47,7 +47,7 @@ A graphic-element can be configured with the following attributes:
 | type      | `Spectrogram`, `Waveform`, `Timeline` or `Temperature` |
 | position  | `full`, `left`, `right`, `top`, `bottom`, `topleft`,<br/> `topright`, `bottomleft` or `bottomright` |
 | style  |`full`, `lines`, `graph`, `dots`, `dots_single`<br/> note that not all styles exist for all graphics |
-| color_scheme | `[RRGGBB, RRGGBB, RRGGBB]` list of colors in hex format <br/> or use one of the built in color-schemes `inferno`, `viridis`, `mako`, <br/> `aurora`, `burgundy`, `buda` |
+| color_scheme | A list of colors in hex format `[RRGGBB, RRGGBB, RRGGBB]` <br/> Or use one of the built-in color-schemes <br/> `inferno`, `viridis`, `mako`, <br/> `aurora`, `burgundy`, `buda` |
 | color_direction | `vertical` or `horizontal` |
 | color_glow | `true` or `false` |
 
