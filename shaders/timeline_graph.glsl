@@ -31,7 +31,7 @@ float opacity() {
     }
 
     float lowest_distance = 676767.0;
-    for (int i = subline_idx - 5; i < subline_idx + 5 && i < timeline_length; ++i) {
+    for (int i = subline_idx - 5; i < subline_idx + 5 && i < timeline_length - 1; ++i) {
         vec2 a = vec2(i / tl, (gain * audio_history[i])) * Tex_dim;
         vec2 b = vec2((i + 1) / tl, (gain * audio_history[i + 1])) * Tex_dim;
 
@@ -57,7 +57,7 @@ float opacity() {
         return 1.0;
     }
 
-    float sigma = 20.0;
+    float sigma = 15.0;
     if (should_glow != 1) {
         sigma = 0.0;
     }

@@ -21,7 +21,8 @@ float opacity() {
     float tl = float(timeline_length);
     float offset_fraction = timeline_offset / tl;
 
-    vec2 p = vec2((fragTexCoord.x + offset_fraction) * Tex_dim.x, 2 * abs(0.5 - fragTexCoord.y) * Tex_dim.y);
+    vec2 p_norm = vec2((fragTexCoord.x + offset_fraction), 2 * abs(0.5 - fragTexCoord.y));
+    vec2 p = p_norm * Tex_dim;
     int subline_idx = int(tl * fragTexCoord.x + timeline_offset);
 
     if (offset_fraction + fragTexCoord.x >= 1.0) {
@@ -31,15 +32,14 @@ float opacity() {
 
     float height = gain * audio_history[subline_idx] * Tex_dim.y;
 
-    if (p.y < height) {
+    if (p.y <= height) {
         return 1.0;
-    } else {
-        return 0.0;
     }
+
     float lowest_distance = 676767.0;
-    for (int i = subline_idx - 2; i < subline_idx + 2; ++i) {
+    for (int i = subline_idx - 2; i < subline_idx + 2 && i < timeline_length - 1; ++i) {
         vec2 a = vec2(i * Tex_dim.x / tl, gain * audio_history[i] * Tex_dim.y);
-        vec2 b = vec2((i + 1) * Tex_dim.x / tl, gain * audio_history[i + timeline_offset + 1] * Tex_dim.y);
+        vec2 b = vec2((i + 1) * Tex_dim.x / tl, gain * audio_history[i + 1] * Tex_dim.y);
 
         vec2 ab = b - a;
         vec2 ap = p - a;
@@ -59,7 +59,7 @@ float opacity() {
         }
     }
 
-    float sigma = 50.0;
+    float sigma = 40.0;
     if (should_glow != 1) {
         sigma = 0.0;
     }
@@ -69,7 +69,7 @@ float opacity() {
     }
 
     float x = lowest_distance - line_width;
-    float glow_factor = 0.25 * exp(-(x * x) / (2 * pow(sigma, 2)));
+    float glow_factor = 0.20 * exp(-(x * x) / (2 * sigma * sigma));
 
     return clamp(glow_factor, 0, 1.0);
 }

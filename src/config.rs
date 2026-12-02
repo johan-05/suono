@@ -1,6 +1,6 @@
 use crate::colors::*;
 use dirs::config_dir;
-use raylib::{ffi::CSSPalette, prelude::*};
+use raylib::prelude::*;
 use std::fs;
 
 #[allow(dead_code)]
@@ -92,7 +92,6 @@ impl Config {
 #[derive(Clone, Debug)]
 pub struct GraphicConfig {
     pub graphics_type: GraphicType,
-    pub background_color: Color,
     pub position: GraphicPosition,
     pub style: GraphicStyle,
     pub line_width: f32,
@@ -103,18 +102,12 @@ impl GraphicConfig {
     fn default() -> GraphicConfig {
         return GraphicConfig {
             graphics_type: GraphicType::Timeline,
-            background_color: Color {
-                r: 17,
-                g: 17,
-                b: 26,
-                a: 0,
-            },
             position: GraphicPosition::Full,
             style: GraphicStyle::Graph,
             line_width: 2.0,
             color_scheme: ColorScheme {
                 colors: Vec::new(),
-                blend: true,
+                direction: ColorDirection::Horizontal,
                 glow: false,
             },
         };
@@ -125,13 +118,6 @@ impl GraphicConfig {
         let value = value.trim();
 
         match parameter.as_str() {
-            "background_color" => {
-                if value == "none" {
-                    self.background_color = Color::TRANSPARENT
-                } else {
-                    self.background_color = Color::from_hex(value).unwrap_or(Color::WHITE);
-                }
-            }
             "position" => {
                 self.position = match value {
                     "full" => GraphicPosition::Full,
@@ -184,11 +170,11 @@ impl GraphicConfig {
                     }
                 };
             }
-            "color_blend" => {
-                self.color_scheme.blend = match value {
-                    "true" => true,
-                    "false" => false,
-                    _ => false,
+            "color_direction" => {
+                self.color_scheme.direction = match value {
+                    "vertical" => ColorDirection::Vertical,
+                    "horizontal" => ColorDirection::Horizontal,
+                    _ => ColorDirection::Horizontal,
                 }
             }
             "color_glow" => {
@@ -233,10 +219,16 @@ pub enum GraphicStyle {
     Full,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum ColorDirection {
+    Vertical,
+    Horizontal,
+}
+
 #[derive(Clone, Debug)]
 pub struct ColorScheme {
     pub colors: Vec<Color>,
-    pub blend: bool,
+    pub direction: ColorDirection,
     pub glow: bool,
 }
 

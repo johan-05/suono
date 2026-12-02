@@ -1,4 +1,4 @@
-use crate::config::GraphicConfig;
+use crate::config::{ColorDirection, GraphicConfig};
 use raylib::prelude::*;
 use std::slice;
 
@@ -7,17 +7,23 @@ pub fn setup_color_gradient_texture(
     thread: &RaylibThread,
     config: &GraphicConfig,
 ) -> RenderTexture2D {
-    let colors = &config.color_scheme.colors;
-    let mut texture = rl
-        .load_render_texture(thread, colors.len() as u32, 1)
-        .expect("texture died");
+    let mut colors = config.color_scheme.colors.clone();
+    let mut texture = match config.color_scheme.direction {
+        ColorDirection::Vertical => {
+            colors.reverse();
+            rl.load_render_texture(thread, 1, colors.len() as u32)
+                .expect("texture died")
+        }
+        ColorDirection::Horizontal => rl
+            .load_render_texture(thread, colors.len() as u32, 1)
+            .expect("texture died"),
+    };
     let colors_raw: &[u8] = unsafe {
         slice::from_raw_parts(
             colors.as_ptr() as *const u8,
             colors.len() * size_of::<Color>(),
         )
     };
-
     texture
         .update_texture(&colors_raw)
         .expect("failed to update texture");

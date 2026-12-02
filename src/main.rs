@@ -19,9 +19,12 @@ TODO:
     shaders:
     color glow                  ✓
     util funcs                  x
-    color system revamp         x
-    timeline graph bug
-
+    multiple graphics           ✓
+    color system revamp         ✓
+    make timeline less busy     x
+    make waveform less busy     x
+    cache scaled gradient tex   x
+    vertical colors             ✓
 
     low_pri:
     shader fft                  x
