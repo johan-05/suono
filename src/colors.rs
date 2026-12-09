@@ -72,6 +72,7 @@ pub const BURGUNDY: [Color; 6] = [
     },
 ];
 
+//BB4691, CA7780, D8A973, e6df67, e6df67
 pub const BUDA: [Color; 7] = [
     Color {
         r: 34,

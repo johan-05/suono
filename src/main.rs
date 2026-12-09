@@ -21,8 +21,8 @@ TODO:
     util funcs                  x
     multiple graphics           ✓
     color system revamp         ✓
-    make timeline less busy     x
-    make waveform less busy     x
+    make timeline less busy     ✓
+    make waveform less busy     ✓
     cache scaled gradient tex   x
     vertical colors             ✓
 

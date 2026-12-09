@@ -359,8 +359,8 @@ fn fft_custom(data: &[f32], target_frequencies: &Vec<f32>) -> Vec<f32> {
             );
             return f32::powf(
                 mass_center.0 * mass_center.0 + mass_center.1 * mass_center.1,
-                0.15, // little bit of extra softening of high values + freq equalization
-            ) * f32::powf(*target_f, 0.17)
+                0.10, // little bit of extra softening of high values + freq equalization
+            ) * f32::powf(*target_f, 0.10)
                 / 4.0;
         })
         .collect::<Vec<f32>>()

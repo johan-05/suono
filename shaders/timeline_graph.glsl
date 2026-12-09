@@ -31,9 +31,24 @@ float opacity() {
     }
 
     float lowest_distance = 676767.0;
-    for (int i = subline_idx - 5; i < subline_idx + 5 && i < timeline_length - 1; ++i) {
-        vec2 a = vec2(i / tl, (gain * audio_history[i])) * Tex_dim;
-        vec2 b = vec2((i + 1) / tl, (gain * audio_history[i + 1])) * Tex_dim;
+    for (int i = -5; i <= 5; ++i) {
+        int j = subline_idx + i;
+        int unshifted_j = int(tl * fragTexCoord.x) + i;
+        if (j < 0) {
+            j += timeline_length;
+        }
+        if (j + 1 >= timeline_length) {
+            j -= timeline_length;
+        }
+        if (audio_history[j] == 0.0) {
+            j += 1;
+        }
+        if (unshifted_j < 0 || unshifted_j + 2 > timeline_length) {
+            continue;
+        }
+
+        vec2 a = vec2(j / tl, (gain * audio_history[j])) * Tex_dim;
+        vec2 b = vec2((j + 1) / tl, (gain * audio_history[j + 1])) * Tex_dim;
 
         vec2 ab = b - a;
         vec2 ap = p - a;
