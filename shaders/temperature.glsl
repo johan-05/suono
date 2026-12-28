@@ -2,7 +2,7 @@
 
 in vec2 fragTexCoord;
 
-layout(binding = 4) buffer FFT_history {
+layout(binding = 3) buffer FFT_history {
     float fft_history[];
 };
 

@@ -2,7 +2,7 @@
 
 in vec2 fragTexCoord;
 
-layout(binding = 3) buffer Audio_history {
+layout(binding = 2) buffer Audio_history {
     float audio_history[];
 };
 

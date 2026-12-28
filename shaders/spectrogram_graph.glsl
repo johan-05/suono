@@ -18,13 +18,13 @@ out vec4 finalColor;
 
 float opacity() {
     float sc = float(sample_count);
-    int subline_idx = int(floor(sc * fragTexCoord[0]));
-    vec2 p = vec2(fragTexCoord.x * Tex_dim[0], (1 - fragTexCoord.y) * Tex_dim[1]);
+    int subline_idx = int(floor(sc * fragTexCoord.x));
+    vec2 p = vec2(fragTexCoord.x * Tex_dim.x, (1 - fragTexCoord.y) * Tex_dim.y);
 
     float lowest_distance = 676767.0;
     for (int i = subline_idx - 5; i < subline_idx + 5 && i < sc - 1; ++i) {
-        vec2 a = vec2(i * Tex_dim[0] / sc, gain * fft_buffer[i] * Tex_dim[1]);
-        vec2 b = vec2((i + 1) * Tex_dim[0] / sc, gain * fft_buffer[i + 1] * Tex_dim[1]);
+        vec2 a = vec2(i * Tex_dim.x / sc, gain * fft_buffer[i] * Tex_dim.y);
+        vec2 b = vec2((i + 1) * Tex_dim.x / sc, gain * fft_buffer[i + 1] * Tex_dim.y);
 
         vec2 ab = b - a;
         vec2 ap = p - a;
@@ -55,9 +55,9 @@ float opacity() {
     }
 
     float x = lowest_distance - line_width;
-    float glow_factor = 0.2 * exp(-(x * x) / (2 * sigma * sigma));
+    float glow_factor = 0.15 * exp(-(x * x) / (2 * sigma * sigma));
 
-    return clamp(glow_factor, 0, 1.0);
+    return clamp(glow_factor, 0.0, 1.0);
 }
 
 void main() {

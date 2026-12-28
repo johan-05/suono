@@ -8,21 +8,20 @@ use ffi::Rectangle;
 use ffi::SetConfigFlags;
 use ffi::rlLoadShaderBuffer;
 
-use raylib::ffi::RL_STREAM_DRAW;
+use raylib::ffi::{RL_STATIC_DRAW, RL_STREAM_DRAW};
 use raylib::prelude::*;
 
 use std::f32::consts::{E, PI};
 use std::os::raw::c_uint;
 use std::os::raw::c_void;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use std::time::Instant;
-
-const ONE_HUNDRED_MS: u64 = 100_000_000; //the number of nanoseconds that equals 100ms
 
 const AUDIO_BUFFER_ID: c_uint = 0;
 const FFT_BUFFER_ID: c_uint = 1;
-const AUDIO_HISTORY_BUFFER_ID: c_uint = 3;
-const FFT_HISTORY_ID: c_uint = 4;
+const AUDIO_HISTORY_BUFFER_ID: c_uint = 2;
+const FFT_HISTORY_ID: c_uint = 3;
 
 pub struct Suono {
     //config
@@ -36,7 +35,7 @@ pub struct Suono {
     target_frequencies: Vec<f32>,
     pub audio_data: AudioData,
     pub audio_history: Vec<f32>,
-    fft_results: Vec<f32>,
+    pub fft_results: Vec<f32>,
     pub fft_history: Circular2D<f32>,
     audio_buffer: u32,
     fft_buffer: u32,
@@ -57,14 +56,12 @@ impl Suono {
         rl.set_target_fps(60);
         unsafe { SetConfigFlags(FLAG_WINDOW_RESIZABLE as u32) };
 
-        let start_time = Instant::now();
         let audio_data_arc = Arc::new(Mutex::new(AudioData {
             buffer: [0.0; 2048],
-            timestamp: 0,
-            program_start: start_time,
+            timestamp: Instant::now(),
         }));
 
-        pipewire_init(audio_data_arc.clone());
+        let _handle = pipewire_init(audio_data_arc.clone());
 
         let background_image = config
             .background_image
@@ -82,8 +79,7 @@ impl Suono {
 
         let audio_data = AudioData {
             buffer: [0.0; 2048],
-            timestamp: 0,
-            program_start: start_time,
+            timestamp: Instant::now(),
         };
 
         let (audio_buffer, fft_buffer, audio_history_buffer, fft_history_buffer) =
@@ -140,6 +136,7 @@ impl Suono {
                 fft_every_other.push(*f);
             }
         }
+
         self.fft_history.push(&fft_every_other).unwrap();
 
         unsafe {
@@ -176,8 +173,8 @@ impl Suono {
 
     fn update_audio_buffer(&mut self) {
         let m = self.audio_data_arc.lock().expect("could not lock");
-        let program_runtime = (Instant::now() - self.audio_data.program_start).as_nanos() as u64;
-        if program_runtime - m.timestamp > ONE_HUNDRED_MS {
+        let sample_age = Instant::now() - m.timestamp;
+        if sample_age > Duration::from_millis(100) {
             self.audio_data.buffer.fill(0.0);
         } else {
             self.audio_data.buffer.copy_from_slice(m.buffer.as_slice());
@@ -233,8 +230,8 @@ impl Suono {
 
     fn attach_gpu_buffers(
         audio_data: &[f32; 2048],
-        fft_results: &Vec<f32>,
-        audio_history: &Vec<f32>,
+        fft_results: &[f32],
+        audio_history: &[f32],
         fft_history: &Circular2D<f32>,
     ) -> (u32, u32, u32, u32) {
         let audio_buffer = unsafe {
@@ -262,7 +259,7 @@ impl Suono {
             rlLoadShaderBuffer(
                 fft_history.len() as u32 * size_of::<f32>() as u32,
                 0 as *const c_void,
-                RL_STREAM_DRAW as i32,
+                RL_STATIC_DRAW as i32,
             )
         };
         return (
@@ -331,13 +328,14 @@ impl Suono {
 
 pub struct AudioData {
     pub buffer: [f32; 2048],
-    pub timestamp: u64,
-    program_start: Instant,
+    pub timestamp: Instant,
 }
 
-// theory: https://en.wikipedia.org/wiki/Fast_Fourier_transform#FFT_algorithms_specialized_for_real_or_symmetric_data
+const SAMPLE_PERIOD: f32 = 1.0 / 48000.0;
+const TWO_PI: f32 = 2.0 * PI;
+
 // pretty standard implementation with a bit of e^ix = cos(x) + i*sin(x) shenanigans
-fn fft_custom(data: &[f32], target_frequencies: &Vec<f32>) -> Vec<f32> {
+fn fft_custom(data: &[f32], target_frequencies: &[f32]) -> Vec<f32> {
     target_frequencies
         .iter()
         .map(|target_f| {
@@ -346,30 +344,30 @@ fn fft_custom(data: &[f32], target_frequencies: &Vec<f32>) -> Vec<f32> {
                 .step_by(6)
                 .enumerate()
                 .map(|(i, d)| {
-                    let t = i as f32 / 44100.0;
+                    let t = i as f32 * SAMPLE_PERIOD;
                     (
-                        d * f32::sin(2.0 * PI * t * target_f),
-                        d * f32::cos(2.0 * PI * t * target_f),
+                        d * f32::sin(TWO_PI * t * target_f),
+                        d * f32::cos(TWO_PI * t * target_f),
                     )
                 })
                 .fold((0.0, 0.0), |acc, d| (acc.0 + d.0, acc.1 + d.1));
-            let mass_center = (
+            let data_normalized = (
                 forier_data.0 / data.len() as f32,
                 forier_data.1 / data.len() as f32,
             );
-            return f32::powf(
-                mass_center.0 * mass_center.0 + mass_center.1 * mass_center.1,
-                0.10, // little bit of extra softening of high values + freq equalization
-            ) * f32::powf(*target_f, 0.10)
-                / 4.0;
+            let norm =
+                data_normalized.0 * data_normalized.0 + data_normalized.1 * data_normalized.1;
+
+            return f32::powf(norm * target_f, 0.10) * 0.25; // freq equalization + a little extra softening of high values
         })
         .collect::<Vec<f32>>()
 }
 
 // return a Vec of length "sample_count" with number logarithmically destributed between 0 and 20*e^(6.3) witch is 10 891
-// for no other readon than that it looks good
+// for no other reason than that it looks good
 pub fn create_target_frequencies(sample_count: usize) -> Vec<f32> {
     (0..sample_count)
         .map(|i| 60.0 * E.powf(5.1 * i as f32 / sample_count as f32))
+        //.map(|i| 20.0 * (500.0_f32).powf(i as f32 / (sample_count - 1) as f32))
         .collect::<Vec<f32>>()
 }

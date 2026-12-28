@@ -40,3 +40,73 @@ vec3 compute_color() {
     color_index = color_index + color_offset;
     return fade_rgb(color_index, color_index + 1, true_t);
 }
+
+//https://en.wikipedia.org/wiki/Catmull%E2%80%93Rom_spline
+float catmull_rom(vec4 fft_data, float t) {
+    float t3 = t * t * t;
+    float t2 = t * t;
+
+    float pk = fft_data.y;
+    float mk = (fft_data.z - fft_data.x) / 2.0;
+    float pk1 = fft_data.z;
+    float mk1 = (fft_data.w - fft_data.y) / 2.0;
+
+    float cof1 = 2.0 * t3 - 3.0 * t2 + 1.0;
+    float cof2 = t3 - 2.0 * t2 + t;
+    float cof3 = -2.0 * t3 + 3.0 * t2;
+    float cof4 = t3 - t2;
+
+    return pk * cof1 + mk * cof2 + pk1 * cof3 + mk1 * cof4;
+}
+
+float catmull_rom_derivative(vec4 fft_data, float t) {
+    float t2 = t * t;
+
+    float pk = fft_data.y;
+    float mk = (fft_data.z - fft_data.x) / 2.0;
+    float pk1 = fft_data.z;
+    float mk1 = (fft_data.w - fft_data.y) / 2.0;
+
+    float cof1 = 6.0 * t2 - 6 * t;
+    float cof2 = 3.0 * t2 - 4.0 * t + 1;
+    float cof3 = -6.0 * t2 + 6.0 * t;
+    float cof4 = 3.0 * t2 - 2.0 * t;
+
+    return pk * cof1 + mk * cof2 + pk1 * cof3 + mk1 * cof4;
+}
+
+float opaciti() {
+    float sc = float(sample_count);
+    int subline_idx = int(sc * fragTexCoord.x);
+    float t = sc * fragTexCoord.x - subline_idx;
+
+    if (subline_idx == 0 || subline_idx > sc - 2) {
+        return 0.0;
+    }
+    vec4 fft_data = gain * vec4(
+                fft_buffer[subline_idx - 1],
+                fft_buffer[subline_idx],
+                fft_buffer[subline_idx + 1],
+                fft_buffer[subline_idx + 2]);
+
+    float spline_h = catmull_rom(fft_data, t);
+    float aspect_ratio = Tex_dim.y * sc / Tex_dim.x;
+    float spline_slope = aspect_ratio * catmull_rom_derivative(fft_data, t);
+
+    float frag_y = 1.0 - fragTexCoord.y;
+    float dist = abs(frag_y - spline_h) * Tex_dim.y;
+    float dist_norm = dist / sqrt(1 + spline_slope * spline_slope);
+
+    if (dist_norm <= line_width) {
+        return 1.0;
+    }
+
+    //  Gaussian blur
+    float sigma = 14.0;
+    if (should_glow != 1) {
+        sigma = 0.0;
+    }
+    float glow_factor = 0.2 * exp(-(dist * dist) / (2 * sigma * sigma));
+    finalColor = vec4(0.0, 0.0, 0.0, 0.0);
+    return clamp(glow_factor, 0.0, 1.0);
+}
